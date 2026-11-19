@@ -44,6 +44,66 @@ tableextension 60112 "Employee Items Ext" extends "Employee Items"
             DataClassification = EndUserIdentifiableInformation;
             Editable = false;
         }
+
+        // Read-only lookups for the Employee Assets API. They are FlowFields
+        // (not values worked out in the page) so the portal can $filter,
+        // $select and search on them - OData can only filter real fields.
+        field(60106; "Employee Full Name"; Text[100])
+        {
+            Caption = 'Employee Full Name';
+            FieldClass = FlowField;
+            CalcFormula = lookup(Employee."Full Name" where("No." = field("Employee No.")));
+            Editable = false;
+        }
+        field(60107; "Employee Department"; Code[20])
+        {
+            Caption = 'Department';
+            FieldClass = FlowField;
+            CalcFormula = lookup(Employee."Global Dimension 2 Code" where("No." = field("Employee No.")));
+            Editable = false;
+        }
+        field(60108; "Asset Class"; Code[10])
+        {
+            Caption = 'Asset Class';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register".Category where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
+        field(60109; "Asset Type"; Code[10])
+        {
+            Caption = 'Asset Type';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register"."Type" where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
+        field(60110; "Asset Model"; Text[100])
+        {
+            Caption = 'Model';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register".Model where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
+        field(60111; "Asset Serial No."; Text[50])
+        {
+            Caption = 'Serial No.';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register"."Serial No." where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
+        field(60112; "Asset Condition"; Enum "Store Asset Condition")
+        {
+            Caption = 'Condition';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register".Status where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
+        field(60113; "Asset Location"; Code[10])
+        {
+            Caption = 'Location';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Store Asset Register"."Location Code" where("Tag No." = field("Tag No.")));
+            Editable = false;
+        }
     }
 
     keys

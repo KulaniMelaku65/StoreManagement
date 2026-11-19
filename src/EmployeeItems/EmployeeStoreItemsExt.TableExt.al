@@ -19,5 +19,13 @@ tableextension 60184 "Employee Store Items Ext" extends Employee
             CalcFormula = count("Employee Items" where("Employee No." = field("No.")));
             Editable = false;
         }
+        // The department is Global Dimension 2; the portal wants its name too.
+        field(60182; "Store Department Name"; Text[50])
+        {
+            Caption = 'Department Name';
+            FieldClass = FlowField;
+            CalcFormula = lookup("Dimension Value".Name where("Global Dimension No." = const(2), Code = field("Global Dimension 2 Code")));
+            Editable = false;
+        }
     }
 }

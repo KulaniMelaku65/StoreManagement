@@ -1,8 +1,21 @@
 page 60183 "Store Employee Asset Lines API"
 {
-    // The "assets" array inside each employee of the Employee Assets API: one
-    // entry per Employee Items row, with the Asset Register details of the
-    // tagged unit. Not meant to be called on its own.
+    // One entry per Employee Items row, with the Asset Register details of the
+    // tagged unit. Used two ways:
+    //  - nested under each employee in "Store Employee Assets API"
+    //    ($expand=getEmployeeItemassets on the web service, "assets" on /api/);
+    //  - on its own, published as web service "getEmployeeAssetLines", for the
+    //    Asset Monitor: search and filter by asset, with the employee on the row.
+    //
+    //   Assets still held, by class:  getEmployeeAssetLines?$filter=returned eq false and assetClass eq 'IT'&$top=50&$count=true
+    //   One employee:                 ...$filter=employeeNo eq 'KFT0144'
+    //   By department:                ...$filter=department eq 'CEO-001'
+    //   Free text (OR the fields):    ...$filter=contains(employeeName,'lap') or contains(tagNo,'lap') or contains(serialNo,'lap')
+    //   Changed since:                ...$filter=systemModifiedAt gt 2026-11-01T00:00:00Z
+    //
+    // Filterable / sortable: every field except id, itemNo, status and
+    // returnedOn, which are worked out per row. Filter status with
+    // returned / allocated instead (in_use = returned eq false and allocated eq true).
     PageType = API;
     Caption = 'Employee Asset Lines';
     APIPublisher = 'Kifiya';
@@ -18,7 +31,7 @@ page 60183 "Store Employee Asset Lines API"
     ModifyAllowed = false;
     DeleteAllowed = false;
     DataAccessIntent = ReadOnly;
-    Permissions = tabledata "Store Asset Register" = R;
+    Permissions = tabledata "Store Asset Register" = R, tabledata Employee = R;
 
     layout
     {
@@ -32,13 +45,33 @@ page 60183 "Store Employee Asset Lines API"
                 }
                 field(id; LineId)
                 {
-                    // "<Line No.>-<Tag No.>", e.g. 20000-KFT-IT-LAP-0051.
+                    // "<Line No.>-<Tag No. or Item No.>", e.g. 20000-KFT-IT-LAP-0051.
                     Caption = 'Id';
+                }
+                field(employeeNo; Rec."Employee No.")
+                {
+                    Caption = 'Employee No.';
+                }
+                field(employeeName; Rec."Employee Full Name")
+                {
+                    Caption = 'Employee Name';
+                }
+                field(department; Rec."Employee Department")
+                {
+                    Caption = 'Department';
+                }
+                field(lineNo; Rec."Line No.")
+                {
+                    Caption = 'Line No.';
                 }
                 field(itemNo; ItemNo)
                 {
                     // The tag for an asset, otherwise the Item No. (consumables).
                     Caption = 'Item No.';
+                }
+                field(tagNo; Rec."Tag No.")
+                {
+                    Caption = 'Tag No.';
                 }
                 field(description; Rec.Description)
                 {
@@ -50,6 +83,7 @@ page 60183 "Store Employee Asset Lines API"
                 }
                 field(returnedOn; ReturnedOn)
                 {
+                    // Empty until the item is returned.
                     Caption = 'Returned On';
                 }
                 field(status; Status)
@@ -57,29 +91,41 @@ page 60183 "Store Employee Asset Lines API"
                     // in_use, returned, or pending (recorded but not yet allocated).
                     Caption = 'Status';
                 }
-                field(assetClass; AssetRegister.Category)
+                field(allocated; Rec.Allocated)
+                {
+                    Caption = 'Allocated';
+                }
+                field(returned; Rec.Returned)
+                {
+                    Caption = 'Returned';
+                }
+                field(assetClass; Rec."Asset Class")
                 {
                     Caption = 'Asset Class';
                 }
-                field(assetType; AssetRegister."Type")
+                field(assetType; Rec."Asset Type")
                 {
                     Caption = 'Asset Type';
                 }
-                field(model; AssetRegister.Model)
+                field(model; Rec."Asset Model")
                 {
                     Caption = 'Model';
                 }
-                field(serialNo; AssetRegister."Serial No.")
+                field(serialNo; Rec."Asset Serial No.")
                 {
                     Caption = 'Serial No.';
                 }
-                field(condition; Condition)
+                field(condition; Rec."Asset Condition")
                 {
                     Caption = 'Condition';
                 }
-                field(location; AssetRegister."Location Code")
+                field(location; Rec."Asset Location")
                 {
                     Caption = 'Location';
+                }
+                field(systemModifiedAt; Rec.SystemModifiedAt)
+                {
+                    Caption = 'Modified At';
                 }
             }
         }
@@ -87,14 +133,9 @@ page 60183 "Store Employee Asset Lines API"
 
     trigger OnAfterGetRecord()
     begin
-        Clear(AssetRegister);
-        Condition := '';
-        if Rec."Tag No." <> '' then begin
-            AssetRegister.SetRange("Tag No.", Rec."Tag No.");
-            if AssetRegister.FindFirst() then
-                Condition := Format(AssetRegister.Status);
-            ItemNo := Rec."Tag No.";
-        end else
+        if Rec."Tag No." <> '' then
+            ItemNo := Rec."Tag No."
+        else
             ItemNo := Rec."Item No.";
 
         LineId := StrSubstNo(LineIdTxt, Rec."Line No.", ItemNo);
@@ -122,11 +163,9 @@ page 60183 "Store Employee Asset Lines API"
     end;
 
     var
-        AssetRegister: Record "Store Asset Register";
         LineId: Text;
         ItemNo: Text;
         Status: Text;
-        Condition: Text;
         ReturnedOn: Text;
         LineIdTxt: Label '%1-%2', Locked = true;
 }
