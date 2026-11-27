@@ -62,6 +62,14 @@ table 60107 "Store Keeper Cue"
             CalcFormula = count("Purch. Inv. Header" where("GRN Generated" = const(false)));
             Editable = false;
         }
+        field(9; "Asset Return Requests"; Integer)
+        {
+            Caption = 'Asset Return Requests';
+            FieldClass = FlowField;
+            // Employees who asked on the ESS portal to hand an item back.
+            CalcFormula = count("Employee Items" where("Return Requested" = const(true), Returned = const(false)));
+            Editable = false;
+        }
     }
 
     keys

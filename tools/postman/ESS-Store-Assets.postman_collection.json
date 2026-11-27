@@ -1,0 +1,462 @@
+{
+  "info": {
+    "_postman_id": "dc2ab024-cdfd-418b-90fb-878059755c41",
+    "name": "ESS - Store Asset Requests & Returns",
+    "description": "Business Central endpoints the ESS uses for store asset requests, returns and approvals.\n\n**Flow**\n- Request: employee requests (ESS) -> supervisor approves (ESS) -> Store Manager approves (ESS or BC) -> store keeper issues (BC).\n- Return: employee asks to return (ESS) -> Store Manager approves (ESS or BC) -> store keeper receives the item (BC).\n- A rejection at any approval stops the flow. Business Central sends every email itself; the ESS sends none.\n\n**Setup**\n1. Import this collection and the environment(s).\n2. Pick the environment (Testing or Live) and type the service user's password into `password` (Current value).\n3. Run 0. Setup -> List companies to check the sign-in.\n\n**Variables** (environment): `baseUrl`, `company` (name, spaces as %20), `username`, `password`, `employeeNo` (the requester), `approverEmployeeNo` (supervisor or Store Manager).\nCollection variables `tagNo`, `requestSystemId`, `returnSystemId`, `approvalSystemId` are filled by the test scripts as you go.\n\n**Rules**: `employeeNo` and `actingEmployeeNo` must be the employee logged in on the ESS. Errors come back as HTTP 400 with `error.message` written for people; show it as is.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "basic",
+    "basic": [
+      {
+        "key": "username",
+        "value": "{{username}}",
+        "type": "string"
+      },
+      {
+        "key": "password",
+        "value": "{{password}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "tagNo",
+      "value": ""
+    },
+    {
+      "key": "requestSystemId",
+      "value": ""
+    },
+    {
+      "key": "returnSystemId",
+      "value": ""
+    },
+    {
+      "key": "approvalSystemId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Setup",
+      "description": "Check the connection and the company before anything else.",
+      "item": [
+        {
+          "name": "List companies",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company",
+            "description": "Lists the companies the service user can see. Use the `Name` (with spaces as %20) as the `company` variable."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Signed in and companies listed', () => pm.expect(pm.response.code).to.eql(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Employee - request an asset",
+      "description": "Run as the employee `{{employeeNo}}`. The request goes to the employee's supervisor, then to a Store Manager; the store keeper issues it in Business Central.",
+      "item": [
+        {
+          "name": "Available assets (catalogue)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/getAvailableAssets?$top=20&$count=true&$orderby=description",
+            "description": "Assets in the store that nobody has requested yet. Filter examples: `$filter=assetClass eq 'IT'`, `$filter=contains(description,'laptop') or contains(model,'laptop')`.\n\nThe test script stores the first row's `tagNo` in the `tagNo` variable for the next call."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "const rows = pm.response.json().value || [];",
+                  "pm.test('At least one asset available', () => pm.expect(rows.length).to.be.above(0));",
+                  "if (rows.length) { pm.collectionVariables.set('tagNo', rows[0].tagNo); console.log('tagNo =', rows[0].tagNo, rows[0].description); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetRequests",
+            "description": "Raises a store requisition (status Pending Approval) for one tagged asset and emails the supervisor.\n\nResponse: the new request with `requestNo`, `status` = `pending_supervisor` and `pendingWith` = the supervisor's employee no.\n\nThe test script stores `systemId` in `requestSystemId`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employeeNo\": \"{{employeeNo}}\",\n  \"tagNo\": \"{{tagNo}}\",\n  \"reason\": \"Test request from Postman\",\n  \"requiredDate\": \"2026-12-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "const r = pm.response.json();",
+                  "pm.test('Request created, waiting for the supervisor', () => pm.expect(r.status).to.eql('pending_supervisor'));",
+                  "pm.collectionVariables.set('requestSystemId', r.systemId);",
+                  "console.log('Created', r.requestNo, 'pending with', r.pendingWith);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetRequests?$filter=employeeNo eq '{{employeeNo}}'&$orderby=requestNo desc&$top=20",
+            "description": "The employee's requests, newest first. Show `status`, `pendingWith`, `supervisorApprovedBy`, `approvedBy`, `rejectedBy` / `rejectionReason`, `issueDate`. To filter open ones use `statusCode` (a real field), not `status`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Withdraw request",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "If-Match",
+                "value": "*"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetRequests({{requestSystemId}})",
+            "description": "Withdraws the request created above. Allowed while `pending_supervisor` or `pending_store_manager`; the asset goes back into the catalogue. Returns 204."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Employee - return an asset",
+      "description": "Run as the employee `{{employeeNo}}`. A return goes to a Store Manager first; then a store keeper receives the item in Business Central.",
+      "item": [
+        {
+          "name": "My items",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetReturns?$filter=employeeNo eq '{{employeeNo}}' and returned eq false&$orderby=issuedOn desc",
+            "description": "What the employee holds. Filter on `employeeNo` and `returned` only (`status` and `returnRequested` are worked out per row and cannot be filtered).\n\nThe test script stores the first `in_use` row that has a tag in `returnSystemId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "const rows = pm.response.json().value || [];",
+                  "const row = rows.find(r => r.status === 'in_use' && r.tagNo);",
+                  "if (row) { pm.collectionVariables.set('returnSystemId', row.systemId); console.log('returnSystemId =', row.systemId, row.tagNo, row.description); }",
+                  "else { console.log('No tagged item in use for this employee.'); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ask to return",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "*"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetReturns({{returnSystemId}})",
+            "description": "Asks to return the item. Emails the Store Managers. The response is the row with `status` = `return_pending_store_manager`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnRequested\": true,\n  \"returnReason\": \"Test return from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "pm.test('Waiting for a Store Manager', () => pm.expect(pm.response.json().status).to.eql('return_pending_store_manager'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Withdraw return",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "*"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetReturns({{returnSystemId}})",
+            "description": "Withdraws the return while it is still pending. The row goes back to `in_use`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnRequested\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "pm.test('Back in use', () => pm.expect(pm.response.json().status).to.eql('in_use'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Approver - supervisor or Store Manager",
+      "description": "Run as the approver `{{approverEmployeeNo}}` (the supervisor for step 1 of a request; a Store Manager for step 2 of a request and step 1 of a return). The first approver to act decides; other Store Managers' entries become `Canceled`.",
+      "item": [
+        {
+          "name": "My approval inbox",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetApprovals?$filter=approverEmployeeNo eq '{{approverEmployeeNo}}' and status eq 'Open'&$orderby=entryNo desc",
+            "description": "Everything waiting for this approver: `requestType` (asset_request / asset_return), `step` (supervisor / store_manager), `documentNo`, `employeeNo`, `employeeName`, `description`, `tagNo`, `reason`, `sentAt`.\n\nFor history use `status ne 'Open'`. The test script stores the first row in `approvalSystemId`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "const rows = pm.response.json().value || [];",
+                  "if (rows.length) { pm.collectionVariables.set('approvalSystemId', rows[0].systemId); console.log('approvalSystemId =', rows[0].systemId, rows[0].requestType, rows[0].step, rows[0].documentNo); }",
+                  "else { console.log('Nothing waiting for', pm.variables.get('approverEmployeeNo')); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "*"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetApprovals({{approvalSystemId}})",
+            "description": "Approves the entry. `actingEmployeeNo` must be the logged-in employee and equal the row's `approverEmployeeNo`. Approving a supervisor step sends the request to the Store Managers; approving a Store Manager step releases it to the store keeper (request) or sends it to the store keepers to receive (return).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approve\",\n  \"actingEmployeeNo\": \"{{approverEmployeeNo}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "pm.test('Approved', () => pm.expect(pm.response.json().status).to.eql('Approved'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "If-Match",
+                "value": "*"
+              }
+            ],
+            "url": "{{baseUrl}}/ODataV4/Company('{{company}}')/assetApprovals({{approvalSystemId}})",
+            "description": "Rejects the entry with a reason; the reason goes into the employee's email and onto the request / item. A rejected request frees the asset; a rejected return leaves the item with the employee.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"reject\",\n  \"actingEmployeeNo\": \"{{approverEmployeeNo}}\",\n  \"rejectionReason\": \"Test rejection from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "if (pm.response.code >= 400) { try { console.log('BC says:', pm.response.json().error.message); } catch (e) {} }",
+                  "pm.test('Rejected', () => pm.expect(pm.response.json().status).to.eql('Rejected'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

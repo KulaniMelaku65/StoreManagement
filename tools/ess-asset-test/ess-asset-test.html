@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESS asset request / return - API test</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2330; --muted: #677085; --line: #e2e5eb;
+    --accent: #2f5bd3; --accent-ink: #fff; --ok: #1d7a46; --warn: #a15c00; --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  section h2 { margin: 0 0 12px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  section h2 .count { color: var(--muted); font-weight: 400; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-width: 160px; background: #fff; color: var(--ink); }
+  input.wide { min-width: 280px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.actions { white-space: nowrap; text-align: right; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: #eef0f4; }
+  .pill.pending_approval, .pill.pending_supervisor, .pill.pending_store_manager, .pill.return_pending_store_manager, .pill.return_pending_store_keeper, .pill.Open { background: #fff3e0; color: var(--warn); }
+  .pill.approved, .pill.in_use { background: #e7efff; color: var(--accent); }
+  .pill.issued, .pill.returned, .pill.Approved { background: #e5f5ec; color: var(--ok); }
+  .pill.cancelled, .pill.rejected, .pill.Rejected { background: #fdecea; color: var(--bad); }
+  .sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .inline-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .inline-form input { min-width: 200px; }
+  #status { min-height: 20px; font-size: 13px; }
+  #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
+  details { margin-top: 4px; }
+  pre { margin: 0; max-height: 320px; overflow: auto; background: #0f1420; color: #d8dee9; padding: 12px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tabs button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESS asset request / return - API test</h1>
+  <p>Acts as the ESS portal for one employee: request an available asset, follow the request, and ask to return an asset.</p>
+</header>
+
+<main>
+  <section>
+    <h2>Connection</h2>
+    <div class="row">
+      <label>API base (through proxy.js)
+        <input id="base" class="wide" value="/bc/api/Kifiya/KifiyaGroup/v1.0">
+      </label>
+      <label>BC user
+        <input id="user" autocomplete="username">
+      </label>
+      <label>Password
+        <input id="pass" type="password" autocomplete="current-password">
+      </label>
+      <button id="loadCompanies">Load companies</button>
+      <label>Company
+        <select id="company"><option value="">-</option></select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>Employee No.
+        <input id="employeeNo" placeholder="e.g. KFT0144">
+      </label>
+      <button class="primary" id="loadAll">Load employee</button>
+      <div id="status"></div>
+    </div>
+    <p class="hint">The password is only kept in this tab. Start the proxy with <code>node proxy.js http://&lt;server&gt;:7048/&lt;instance&gt;</code> and open <code>http://localhost:8787</code>.</p>
+  </section>
+
+  <section>
+    <div class="tabs">
+      <button data-tab="available" class="active">1. Request an asset</button>
+      <button data-tab="requests">2. My requests</button>
+      <button data-tab="held">3. My assets / return</button>
+      <button data-tab="approvals">4. Approvals (supervisor / Store Manager)</button>
+    </div>
+
+    <div data-panel="available">
+      <h2>Available assets <span class="count" id="availableCount"></span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <label>Search (description / model / tag)
+          <input id="search" placeholder="laptop">
+        </label>
+        <label>Asset class
+          <input id="assetClass" placeholder="IT">
+        </label>
+        <button id="searchBtn">Search</button>
+      </div>
+      <div id="availableTable"></div>
+    </div>
+
+    <div data-panel="requests" hidden>
+      <h2>My requests <span class="count" id="requestsCount"></span></h2>
+      <div id="requestsTable"></div>
+      <p class="hint">pending_supervisor → the supervisor approves (Requests to Approve) → pending_store_manager → a Store Manager approves → approved → the store keeper posts → issued. Either approver can reject → rejected. A request can be withdrawn until it is fully approved.</p>
+    </div>
+
+    <div data-panel="held" hidden>
+      <h2>Assets I hold <span class="count" id="heldCount"></span></h2>
+      <div id="heldTable"></div>
+      <p class="hint">Asking to return goes to a Store Manager first (tab 4, or Requests to Approve in BC), then to a store keeper who accepts the item in BC. It is then marked returned. A rejection at either step leaves it with you, and the reason is shown.</p>
+    </div>
+
+    <div data-panel="approvals" hidden>
+      <h2>Waiting for my approval <span class="count" id="approvalsCount"></span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <label>Approver Employee No. (the supervisor or Store Manager logged in)
+          <input id="approverNo" placeholder="e.g. KFT0028">
+        </label>
+        <label>Show
+          <select id="approvalsScope"><option value="open">Waiting</option><option value="all">All</option></select>
+        </label>
+        <button id="loadApprovals">Load</button>
+      </div>
+      <div id="approvalsTable"></div>
+      <p class="hint">Requests: supervisor → Store Manager. Returns: Store Manager → store keeper (in BC). When several Store Managers share a step, the first to act decides and the others show Canceled.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Last call</h2>
+    <pre id="log">No calls yet.</pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const odataStr = (v) => String(v).replace(/'/g, "''");
+
+// Remember everything except the password between visits.
+for (const id of ['base', 'user', 'employeeNo', 'approverNo']) {
+  const saved = localStorage.getItem('essTest.' + id);
+  if (saved) $(id).value = saved;
+  $(id).addEventListener('change', () => localStorage.setItem('essTest.' + id, $(id).value));
+}
+$('pass').value = sessionStorage.getItem('essTest.pass') || '';
+$('pass').addEventListener('change', () => sessionStorage.setItem('essTest.pass', $('pass').value));
+
+function setStatus(text, kind) {
+  $('status').textContent = text;
+  $('status').className = kind || '';
+}
+
+async function call(method, path, body, extraHeaders) {
+  // A path starting with /bc/ is used as is (e.g. the standard company list).
+  const url = path.startsWith('/bc/') ? path : $('base').value.replace(/\/+$/, '') + path;
+  const headers = {
+    'Accept': 'application/json',
+    'Authorization': 'Basic ' + btoa(unescape(encodeURIComponent($('user').value + ':' + $('pass').value))),
+    ...extraHeaders,
+  };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  $('log').textContent =
+    `${method} ${decodeURIComponent(url)}\n` +
+    (body !== undefined ? `\n${JSON.stringify(body, null, 2)}\n` : '') +
+    `\n← ${res.status} ${res.statusText}\n\n` +
+    (typeof data === 'string' ? data : JSON.stringify(data, null, 2));
+  if (!res.ok) {
+    const msg = data?.error?.message || (typeof data === 'string' && data) || `${res.status} ${res.statusText}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function companyPath() {
+  const id = $('company').value;
+  if (!id) throw new Error('Pick a company first.');
+  return `/companies(${id})`;
+}
+function employeeNo() {
+  const no = $('employeeNo').value.trim();
+  if (!no) throw new Error('Enter an Employee No.');
+  return no;
+}
+
+async function run(label, fn) {
+  setStatus(label + '…');
+  try {
+    await fn();
+    setStatus('Done.', 'ok');
+  } catch (e) {
+    setStatus(e.message, 'bad');
+  }
+}
+
+// ---- Connection ----
+$('loadCompanies').onclick = () => run('Loading companies', async () => {
+  // The standard API's company list: always there and quick to answer.
+  const data = await call('GET', '/bc/api/v2.0/companies');
+  const saved = localStorage.getItem('essTest.company');
+  $('company').innerHTML = data.value.map((c) =>
+    `<option value="${esc(c.id)}" ${c.id === saved ? 'selected' : ''}>${esc(c.displayName || c.name)}</option>`).join('');
+  localStorage.setItem('essTest.company', $('company').value);
+});
+$('company').onchange = () => localStorage.setItem('essTest.company', $('company').value);
+$('loadAll').onclick = () => run('Loading', async () => {
+  localStorage.setItem('essTest.employeeNo', $('employeeNo').value);
+  await Promise.all([loadAvailable(), loadRequests(), loadHeld()]);
+});
+
+// ---- Tabs ----
+document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== b.dataset.tab);
+});
+
+function table(el, rows, columns, actions) {
+  if (!rows.length) { el.innerHTML = '<div class="empty">Nothing to show.</div>'; return; }
+  el.innerHTML = `<table><thead><tr>${columns.map((c) => `<th>${esc(c[0])}</th>`).join('')}<th></th></tr></thead><tbody>` +
+    rows.map((r, i) => `<tr>${columns.map((c) => `<td>${c[1](r)}</td>`).join('')}<td class="actions" data-i="${i}">${actions ? actions(r) : ''}</td></tr>`).join('') +
+    '</tbody></table>';
+}
+const pill = (s) => `<span class="pill ${esc(s)}">${esc(s)}</span>`;
+const today = () => new Date().toISOString().slice(0, 10);
+
+// ---- 1. Available assets ----
+let available = [];
+async function loadAvailable() {
+  const filters = [];
+  const q = $('search').value.trim();
+  if (q) {
+    const s = odataStr(q);
+    filters.push(`(contains(description,'${s}') or contains(model,'${s}') or contains(tagNo,'${s}'))`);
+  }
+  if ($('assetClass').value.trim()) filters.push(`assetClass eq '${odataStr($('assetClass').value.trim())}'`);
+  const qs = ['$top=100', '$count=true', '$orderby=description'];
+  if (filters.length) qs.push('$filter=' + encodeURIComponent(filters.join(' and ')));
+  const data = await call('GET', `${companyPath()}/availableAssets?${qs.join('&')}`);
+  available = data.value;
+  $('availableCount').textContent = `(${data['@odata.count'] ?? available.length})`;
+  table($('availableTable'), available, [
+    ['Tag No.', (r) => esc(r.tagNo)],
+    ['Description', (r) => esc(r.description)],
+    ['Class / type', (r) => esc([r.assetClass, r.assetType].filter(Boolean).join(' / '))],
+    ['Model', (r) => esc(r.model)],
+    ['Serial No.', (r) => esc(r.serialNo)],
+    ['Condition', (r) => esc(r.condition)],
+    ['Location', (r) => esc(r.location)],
+  ], () => `<button class="primary" data-act="request">Request</button>`);
+}
+$('searchBtn').onclick = () => run('Searching', loadAvailable);
+
+$('availableTable').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const cell = btn.closest('td');
+  const r = available[cell.dataset.i];
+  if (btn.dataset.act === 'request') {
+    cell.innerHTML = `<div class="inline-form">
+      <input data-f="reason" placeholder="Reason">
+      <input data-f="requiredDate" type="date" value="${today()}" style="min-width:auto">
+      <button class="primary" data-act="send">Send request</button>
+      <button data-act="cancel">Cancel</button></div>`;
+    cell.querySelector('[data-f=reason]').focus();
+  } else if (btn.dataset.act === 'cancel') {
+    loadAvailable().catch((err) => setStatus(err.message, 'bad'));
+  } else if (btn.dataset.act === 'send') {
+    run('Sending request', async () => {
+      const body = {
+        employeeNo: employeeNo(),
+        tagNo: r.tagNo,
+        reason: cell.querySelector('[data-f=reason]').value,
+        requiredDate: cell.querySelector('[data-f=requiredDate]').value || today(),
+      };
+      const created = await call('POST', `${companyPath()}/assetRequests`, body);
+      await Promise.all([loadAvailable(), loadRequests()]);
+      setStatus(`Request ${created.requestNo} created (${created.status}).`, 'ok');
+    });
+  }
+});
+
+// ---- 2. My requests ----
+let requests = [];
+async function loadRequests() {
+  const filter = encodeURIComponent(`employeeNo eq '${odataStr(employeeNo())}'`);
+  const data = await call('GET', `${companyPath()}/assetRequests?$filter=${filter}&$orderby=requestNo desc&$top=100&$count=true`);
+  requests = data.value;
+  $('requestsCount').textContent = `(${data['@odata.count'] ?? requests.length})`;
+  table($('requestsTable'), requests, [
+    ['Request No.', (r) => esc(r.requestNo)],
+    ['Tag No.', (r) => esc(r.tagNo)],
+    ['Description', (r) => esc(r.description)],
+    ['Reason', (r) => esc(r.reason)],
+    ['Requested', (r) => esc(r.requestDate)],
+    ['Needed by', (r) => esc(r.requiredDate)],
+    ['Status', (r) => pill(r.status) + (r.pendingWith ? `<span class="sub">waiting for ${esc(r.pendingWith)}</span>` : '')],
+    ['Approvals', (r) => [
+      r.supervisorApprovedBy ? `Supervisor: ${esc(r.supervisorApprovedBy)}` : '',
+      r.approvedBy ? `Store Manager: ${esc(r.approvedBy)}` : '',
+      r.rejectedBy ? `Rejected by ${esc(r.rejectedBy)}${r.rejectionReason ? ': ' + esc(r.rejectionReason) : ''}` : '',
+    ].filter(Boolean).join('<br>')],
+  ], (r) => ['pending_supervisor', 'pending_store_manager', 'pending_approval'].includes(r.status)
+    ? `<button class="danger" data-act="withdraw">Withdraw</button>` : '');
+}
+$('requestsTable').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act=withdraw]');
+  if (!btn) return;
+  const r = requests[btn.closest('td').dataset.i];
+  run(`Withdrawing ${r.requestNo}`, async () => {
+    await call('DELETE', `${companyPath()}/assetRequests(${r.systemId})`, undefined, { 'If-Match': r['@odata.etag'] || '*' });
+    await Promise.all([loadRequests(), loadAvailable()]);
+  });
+});
+
+// ---- 3. Assets I hold / return ----
+let held = [];
+async function loadHeld() {
+  const filter = encodeURIComponent(`employeeNo eq '${odataStr(employeeNo())}'`);
+  const data = await call('GET', `${companyPath()}/assetReturns?$filter=${filter}&$orderby=returned,issuedOn desc&$top=200&$count=true`);
+  held = data.value;
+  $('heldCount').textContent = `(${held.filter((r) => !r.returned).length} held, ${held.filter((r) => r.returned).length} returned)`;
+  table($('heldTable'), held, [
+    ['Tag No.', (r) => esc(r.tagNo)],
+    ['Description', (r) => esc(r.description)],
+    ['Serial No.', (r) => esc(r.serialNo)],
+    ['Issued on', (r) => esc(r.issuedOn)],
+    ['Status', (r) => pill(r.status) + (r.pendingWith ? `<span class="sub">waiting for ${esc(r.pendingWith)}</span>` : '')],
+    ['Return', (r) => r.returnReason ? esc(r.returnReason)
+      : (r.returnRejectedBy ? `<span style="color:var(--bad)">Rejected by ${esc(r.returnRejectedBy)}${r.returnRejectionReason ? ': ' + esc(r.returnRejectionReason) : ''}</span>` : '')],
+  ], (r) => {
+    if (r.status === 'in_use') return `<button class="primary" data-act="ask">Request return</button>`;
+    if (r.status.startsWith('return_pending')) return `<button class="danger" data-act="withdraw">Withdraw return</button>`;
+    return '';
+  });
+}
+$('heldTable').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const cell = btn.closest('td');
+  const r = held[cell.dataset.i];
+  const patch = (body, label) => run(label, async () => {
+    await call('PATCH', `${companyPath()}/assetReturns(${r.systemId})`, body, { 'If-Match': r['@odata.etag'] || '*' });
+    await loadHeld();
+  });
+  if (btn.dataset.act === 'ask') {
+    cell.innerHTML = `<div class="inline-form">
+      <input data-f="reason" placeholder="Reason for returning">
+      <button class="primary" data-act="send">Send</button>
+      <button data-act="cancel">Cancel</button></div>`;
+    cell.querySelector('[data-f=reason]').focus();
+  } else if (btn.dataset.act === 'send') {
+    patch({ returnRequested: true, returnReason: cell.querySelector('[data-f=reason]').value }, 'Requesting return');
+  } else if (btn.dataset.act === 'withdraw') {
+    patch({ returnRequested: false }, 'Withdrawing return');
+  } else if (btn.dataset.act === 'cancel') {
+    loadHeld().catch((err) => setStatus(err.message, 'bad'));
+  }
+});
+
+// ---- 4. Approvals inbox ----
+let approvals = [];
+async function loadApprovals() {
+  const no = $('approverNo').value.trim();
+  if (!no) throw new Error('Enter the approver Employee No.');
+  let filter = `approverEmployeeNo eq '${odataStr(no)}'`;
+  if ($('approvalsScope').value === 'open') filter += ` and status eq 'Open'`;
+  const data = await call('GET', `${companyPath()}/assetApprovals?$filter=${encodeURIComponent(filter)}&$orderby=entryNo desc&$top=100&$count=true`);
+  approvals = data.value;
+  $('approvalsCount').textContent = `(${data['@odata.count'] ?? approvals.length})`;
+  table($('approvalsTable'), approvals, [
+    ['Type', (r) => esc(r.requestType === 'asset_return' ? 'Return' : 'Request') + `<span class="sub">${esc(r.documentNo)}</span>`],
+    ['Step', (r) => esc(r.step.replace('_', ' '))],
+    ['Employee', (r) => esc(r.employeeName) + `<span class="sub">${esc(r.employeeNo)}</span>`],
+    ['Asset', (r) => esc(r.description) + (r.tagNo ? `<span class="sub">${esc(r.tagNo)}</span>` : '')],
+    ['Reason', (r) => esc(r.reason)],
+    ['Sent', (r) => esc((r.sentAt || '').replace('T', ' ').slice(0, 16))],
+    ['Status', (r) => pill(r.status)],
+  ], (r) => r.status === 'Open'
+    ? `<button class="primary" data-act="approve">Approve</button> <button class="danger" data-act="reject">Reject</button>` : '');
+}
+$('loadApprovals').onclick = () => run('Loading approvals', async () => {
+  localStorage.setItem('essTest.approverNo', $('approverNo').value);
+  await loadApprovals();
+});
+$('approvalsTable').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const cell = btn.closest('td');
+  const r = approvals[cell.dataset.i];
+  const act = (body, label) => run(label, async () => {
+    const res = await call('PATCH', `${companyPath()}/assetApprovals(${r.systemId})`,
+      { actingEmployeeNo: $('approverNo').value.trim(), ...body }, { 'If-Match': r['@odata.etag'] || '*' });
+    await loadApprovals();
+    setStatus(`${r.documentNo}: ${res.status}.`, 'ok');
+  });
+  if (btn.dataset.act === 'approve') {
+    act({ decision: 'approve' }, `Approving ${r.documentNo}`);
+  } else if (btn.dataset.act === 'reject') {
+    cell.innerHTML = `<div class="inline-form">
+      <input data-f="reason" placeholder="Reason for rejecting">
+      <button class="danger" data-act="sendReject">Reject</button>
+      <button data-act="cancel">Cancel</button></div>`;
+    cell.querySelector('[data-f=reason]').focus();
+  } else if (btn.dataset.act === 'sendReject') {
+    act({ decision: 'reject', rejectionReason: cell.querySelector('[data-f=reason]').value }, `Rejecting ${r.documentNo}`);
+  } else if (btn.dataset.act === 'cancel') {
+    loadApprovals().catch((err) => setStatus(err.message, 'bad'));
+  }
+});
+</script>
+</body>
+</html>

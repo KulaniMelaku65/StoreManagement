@@ -18,6 +18,7 @@ codeunit 60162 "Store Requisition Post Mgt."
         RequisitionLine: Record "PROC-Store Requistion Lines";
         StoreRequisitionIssueMgt: Codeunit "Store Requisition Issue Mgt.";
         ProcessStoreRequisition: Codeunit "Process Store Requisition";
+        StoreESSNotificationMgt: Codeunit "Store ESS Notification Mgt.";
         HasItemLines: Boolean;
         HasAssetLines: Boolean;
     begin
@@ -43,13 +44,18 @@ codeunit 60162 "Store Requisition Post Mgt."
             // Stock items: Fanisi's posting does the item journal.
             ProcessStoreRequisition.postStoreRequistion(RequisitionHeader);
             RequisitionHeader.Get(RequisitionHeader."No.");
-            if RequisitionHeader.Status = RequisitionHeader.Status::Posted then
+            if RequisitionHeader.Status = RequisitionHeader.Status::Posted then begin
                 StoreRequisitionIssueMgt.CreateEmployeeItemsForRequisition(RequisitionHeader);
+                if RequisitionHeader."ESS Request" then
+                    StoreESSNotificationMgt.RequestIssued(RequisitionHeader);
+            end;
             exit;
         end;
 
         PostAssetRequisition(RequisitionHeader, RequisitionLine);
         StoreRequisitionIssueMgt.CreateEmployeeItemsForRequisition(RequisitionHeader);
+        if RequisitionHeader."ESS Request" then
+            StoreESSNotificationMgt.RequestIssued(RequisitionHeader);
         Message(AssetsIssuedMsg, RequisitionHeader."No.", RequisitionHeader."Employee Name");
     end;
 

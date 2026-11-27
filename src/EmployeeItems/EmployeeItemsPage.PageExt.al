@@ -22,6 +22,21 @@ pageextension 60117 "Employee Items Page Ext" extends "Employee Items"
             {
                 ApplicationArea = All;
             }
+            field("Return Requested"; Rec."Return Requested")
+            {
+                ApplicationArea = All;
+                ToolTip = 'The employee asked from the ESS portal to hand this item back. Use Return Item once it is in the store.';
+            }
+            field("Return Reason"; Rec."Return Reason")
+            {
+                ApplicationArea = All;
+                ToolTip = 'Why the employee is handing the item back, as entered on the ESS portal.';
+            }
+            field("Return Requested At"; Rec."Return Requested At")
+            {
+                ApplicationArea = All;
+                Visible = false;
+            }
         }
     }
 
@@ -51,6 +66,9 @@ pageextension 60117 "Employee Items Page Ext" extends "Employee Items"
                 trigger OnAction()
                 var
                     StoreAssetReturnMgt: Codeunit "Store Asset Return Mgt.";
+                    StoreESSApprovalMgt: Codeunit "Store ESS Approval Mgt.";
+                    StoreESSNotificationMgt: Codeunit "Store ESS Notification Mgt.";
+                    WasRequested: Boolean;
                 begin
                     if not Confirm(ReturnQst, false, Rec.Description) then
                         exit;
@@ -58,7 +76,14 @@ pageextension 60117 "Employee Items Page Ext" extends "Employee Items"
                     // No End Date typed: the item came back today.
                     if Rec."End Date" = 0D then
                         Rec.Validate("End Date", Today());
+                    // Done - an ESS return request for it is no longer pending.
+                    WasRequested := Rec."Return Requested";
+                    Rec."Return Requested" := false;
                     Rec.ReturnItem();
+                    if WasRequested then begin
+                        StoreESSApprovalMgt.CancelReturnApproval(Rec);
+                        StoreESSNotificationMgt.ReturnAccepted(Rec, CopyStr(UserId(), 1, 50));
+                    end;
 
                     // If this custody row was for a specific tagged unit from the
                     // Asset Register, returning it also frees that tag up as

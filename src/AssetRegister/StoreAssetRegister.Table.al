@@ -203,6 +203,18 @@ table 60125 "Store Asset Register"
             Caption = 'Disposal Approval Date';
             Editable = false;
         }
+        // A store requisition (from BC or the ESS portal) already names this
+        // tag and has not been posted yet. Posting sets Quantity Issued to 1 on
+        // a tagged line, so 0 means the request is still waiting. A rejected
+        // ESS request marks its line Closed, which frees the tag again.
+        // Used to keep the unit off the ESS "available assets" list.
+        field(200; "Open Request Exists"; Boolean)
+        {
+            Caption = 'Open Request Exists';
+            FieldClass = FlowField;
+            CalcFormula = exist("PROC-Store Requistion Lines" where("Tag No." = field("Tag No."), "Quantity Issued" = const(0), "Request Status" = filter(<> Closed)));
+            Editable = false;
+        }
     }
 
     keys

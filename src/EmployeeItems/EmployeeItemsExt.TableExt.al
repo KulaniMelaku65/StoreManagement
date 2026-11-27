@@ -104,6 +104,42 @@ tableextension 60112 "Employee Items Ext" extends "Employee Items"
             CalcFormula = lookup("Store Asset Register"."Location Code" where("Tag No." = field("Tag No.")));
             Editable = false;
         }
+
+        // Set from the ESS portal (Store Asset Returns API) when the employee
+        // asks to hand the item back. Cleared when the store keeper uses
+        // Return Item, or if the employee withdraws the request.
+        field(60114; "Return Requested"; Boolean)
+        {
+            Caption = 'Return Requested';
+            DataClassification = CustomerContent;
+            Editable = false;
+        }
+        field(60115; "Return Requested At"; DateTime)
+        {
+            Caption = 'Return Requested At';
+            DataClassification = CustomerContent;
+            Editable = false;
+        }
+        field(60116; "Return Reason"; Text[250])
+        {
+            Caption = 'Return Reason';
+            DataClassification = CustomerContent;
+            Editable = false;
+        }
+        // The last time a store keeper turned a return down, and why. Cleared
+        // when the employee asks again.
+        field(60117; "Return Rejected By"; Code[50])
+        {
+            Caption = 'Return Rejected By';
+            DataClassification = EndUserIdentifiableInformation;
+            Editable = false;
+        }
+        field(60118; "Return Rejection Reason"; Text[250])
+        {
+            Caption = 'Return Rejection Reason';
+            DataClassification = CustomerContent;
+            Editable = false;
+        }
     }
 
     keys

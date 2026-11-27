@@ -21,3 +21,7 @@
 # --- Backups and Office temp files ---
 *(backup *
 ~$*
+
+# Postman environments hold the ESS service user's password
+tools/postman/*.postman_environment.json
+tools/postman/*with-login*

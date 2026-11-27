@@ -71,6 +71,7 @@ codeunit 60173 "Store Asset Transfer Mgt."
     local procedure CloseOpenCustody(TagNo: Code[30])
     var
         EmployeeItem: Record "Employee Items";
+        StoreESSApprovalMgt: Codeunit "Store ESS Approval Mgt.";
     begin
         EmployeeItem.SetRange("Tag No.", TagNo);
         EmployeeItem.SetRange(Allocated, true);
@@ -79,6 +80,9 @@ codeunit 60173 "Store Asset Transfer Mgt."
             repeat
                 if EmployeeItem."End Date" = 0D then
                     EmployeeItem."End Date" := Today();
+                if EmployeeItem."Return Requested" then
+                    StoreESSApprovalMgt.CancelReturnApproval(EmployeeItem);
+                EmployeeItem."Return Requested" := false;
                 EmployeeItem.ReturnItem();
             until EmployeeItem.Next() = 0;
     end;

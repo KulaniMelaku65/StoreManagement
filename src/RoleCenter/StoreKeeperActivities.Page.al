@@ -39,6 +39,12 @@ page 60108 "Store Keeper Activities"
                     ApplicationArea = All;
                     ToolTip = 'Confirmed asset transfers ready to execute.';
                 }
+                field("Asset Return Requests"; Rec."Asset Return Requests")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Items employees asked on the ESS portal to hand back. Open one and use Return Item when the item is in the store.';
+                    DrillDownPageId = "Employee Items";
+                }
             }
             cuegroup(Purchasing)
             {
