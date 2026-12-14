@@ -14,7 +14,14 @@ codeunit 60183 "Store ESS Notification Mgt."
     //   %5 Tag No.        %6 Employee's reason                 %7 Needed by
     //   %8 Supervisor / Store Manager / store keeper of this step
     //   %9 Rejection reason
+    //   %10 Name of the person the email is addressed to (each Store Manager
+    //       gets their own email, so "Dear %10," greets them by name)
+    //   %11 Link to the ESS portal approvals inbox (emails to approvers)
+    //   %12 Employee's department: name and code, e.g. "Finance (FIN-001)"
+    //       (the employee's Global Dimension 2)
     // Plain text is fine: line breaks are kept. HTML can be used too.
+    // Templates saved before %10 / %11 / %12 existed still get the manager's
+    // name, the link and the department: see AddNameAndLink.
     //
     // Emails are queued (sent in the background by the email module), so an
     // approval never waits on, or fails because of, the mail server; nothing
@@ -26,6 +33,7 @@ codeunit 60183 "Store ESS Notification Mgt."
     // that user, else the user's Contact / Authentication Email.
     Permissions =
         tabledata Employee = R,
+        tabledata "Dimension Value" = R,
         tabledata User = R,
         tabledata "User Setup" = R,
         tabledata "Notification Setup FIN" = RIM;
@@ -65,58 +73,87 @@ codeunit 60183 "Store ESS Notification Mgt."
         exit('');
     end;
 
+    // A BC user's full name, for emails: the Full Name on the user card,
+    // else the employee linked to the user, else the user name itself.
+    procedure UserFullName(UserName: Code[50]): Text
+    var
+        User: Record User;
+        Employee: Record Employee;
+    begin
+        if UserName = '' then
+            exit('');
+        User.SetRange("User Name", UserName);
+        if User.FindFirst() then
+            if User."Full Name" <> '' then
+                exit(User."Full Name");
+        Employee.SetRange("User ID", UserName);
+        if Employee.FindFirst() then
+            if Employee."Full Name" <> '' then
+                exit(Employee."Full Name");
+        exit(UserName);
+    end;
+
     // ================= Requests =================
 
     procedure RequestSubmitted(RequisitionHeader: Record "PROC-Store Requistion Header"; SupervisorName: Text; SupervisorEmail: Text)
     begin
-        SendRequest(NotifType::"Asset Request - To Supervisor", SupervisorEmail, ReqToApproveSubjectTxt, RequisitionHeader, SupervisorName);
-        SendRequest(NotifType::"Asset Request - Submitted", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, SupervisorName);
+        SendRequest(NotifType::"Asset Request - To Supervisor", SupervisorEmail, ReqToApproveSubjectTxt, RequisitionHeader, SupervisorName, SupervisorName);
+        SendRequest(NotifType::"Asset Request - Submitted", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, SupervisorName, '');
     end;
 
-    procedure RequestToStoreManagers(RequisitionHeader: Record "PROC-Store Requistion Header"; SupervisorName: Text; ManagerEmails: Text)
+    // Managers: email address -> full name. Each Store Manager gets their own
+    // email, addressed to them by name.
+    procedure RequestToStoreManagers(RequisitionHeader: Record "PROC-Store Requistion Header"; SupervisorName: Text; Managers: Dictionary of [Text, Text])
+    var
+        Address: Text;
     begin
-        SendRequest(NotifType::"Asset Request - To Store Manager", ManagerEmails, ReqToApproveSubjectTxt, RequisitionHeader, SupervisorName);
-        SendRequest(NotifType::"Asset Request - Supervisor Approved", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, SupervisorName);
+        foreach Address in Managers.Keys() do
+            SendRequest(NotifType::"Asset Request - To Store Manager", Address, ReqToApproveSubjectTxt, RequisitionHeader, SupervisorName, Managers.Get(Address));
+        SendRequest(NotifType::"Asset Request - Supervisor Approved", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, SupervisorName, '');
     end;
 
     procedure RequestApproved(RequisitionHeader: Record "PROC-Store Requistion Header"; ManagerName: Text; StoreKeeperEmails: Text)
     begin
-        SendRequest(NotifType::"Asset Request - Approved", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, ManagerName);
-        SendRequest(NotifType::"Asset Request - Ready to Issue", StoreKeeperEmails, ReqToIssueSubjectTxt, RequisitionHeader, ManagerName);
+        SendRequest(NotifType::"Asset Request - Approved", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, ManagerName, '');
+        SendRequest(NotifType::"Asset Request - Ready to Issue", StoreKeeperEmails, ReqToIssueSubjectTxt, RequisitionHeader, ManagerName, '');
     end;
 
     procedure RequestRejected(RequisitionHeader: Record "PROC-Store Requistion Header"; RejectedByName: Text)
     begin
-        SendRequest(NotifType::"Asset Request - Rejected", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, RejectedByName);
+        SendRequest(NotifType::"Asset Request - Rejected", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, RejectedByName, '');
     end;
 
     procedure RequestIssued(RequisitionHeader: Record "PROC-Store Requistion Header")
     begin
-        SendRequest(NotifType::"Asset Request - Issued", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, '');
+        SendRequest(NotifType::"Asset Request - Issued", EmployeeEmail(RequisitionHeader."Employee No."), ReqStatusSubjectTxt, RequisitionHeader, '', '');
     end;
 
     // ================= Returns =================
 
-    procedure ReturnSubmitted(EmployeeItem: Record "Employee Items"; ManagerEmails: Text)
+    // Managers: email address -> full name, as for RequestToStoreManagers.
+    procedure ReturnSubmitted(EmployeeItem: Record "Employee Items"; Managers: Dictionary of [Text, Text])
+    var
+        Address: Text;
     begin
-        SendReturn(NotifType::"Asset Return - To Store Manager", ManagerEmails, RetToApproveSubjectTxt, EmployeeItem, '');
-        SendReturn(NotifType::"Asset Return - Submitted", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, '');
+        foreach Address in Managers.Keys() do
+            SendReturn(NotifType::"Asset Return - To Store Manager", Address, RetToApproveSubjectTxt, EmployeeItem, '', Managers.Get(Address));
+        SendReturn(NotifType::"Asset Return - Submitted", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, '', '');
     end;
 
     procedure ReturnApprovedByManager(EmployeeItem: Record "Employee Items"; ManagerName: Text; StoreKeeperEmails: Text)
     begin
-        SendReturn(NotifType::"Asset Return - To Store Keeper", StoreKeeperEmails, RetToAcceptSubjectTxt, EmployeeItem, ManagerName);
-        SendReturn(NotifType::"Asset Return - Manager Approved", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, ManagerName);
+        SendReturn(NotifType::"Asset Return - To Store Keeper", StoreKeeperEmails, RetToAcceptSubjectTxt, EmployeeItem, ManagerName, '');
+        SendReturn(NotifType::"Asset Return - Manager Approved", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, ManagerName, '');
     end;
 
     procedure ReturnAccepted(EmployeeItem: Record "Employee Items"; AcceptedByName: Text)
     begin
-        SendReturn(NotifType::"Asset Return - Received", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, AcceptedByName);
+        SendReturn(NotifType::"Asset Return - Received", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, AcceptedByName, '');
     end;
 
     procedure ReturnRejected(EmployeeItem: Record "Employee Items"; RejectedByName: Text)
     begin
-        SendReturn(NotifType::"Asset Return - Rejected", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, RejectedByName);
+        SendReturn(NotifType::"Asset Return - Rejected", EmployeeEmail(EmployeeItem."Employee No."), RetStatusSubjectTxt, EmployeeItem, RejectedByName, '');
     end;
 
     // ================= Notification Setup =================
@@ -232,7 +269,7 @@ codeunit 60183 "Store ESS Notification Mgt."
 
     // ================= Sending =================
 
-    local procedure SendRequest(NotificationType: Enum "Notification Type FIN"; Recipients: Text; SubjectTxt: Text; RequisitionHeader: Record "PROC-Store Requistion Header"; StepPerson: Text)
+    local procedure SendRequest(NotificationType: Enum "Notification Type FIN"; Recipients: Text; SubjectTxt: Text; RequisitionHeader: Record "PROC-Store Requistion Header"; StepPerson: Text; RecipientName: Text)
     var
         RequisitionLine: Record "PROC-Store Requistion Lines";
     begin
@@ -242,10 +279,10 @@ codeunit 60183 "Store ESS Notification Mgt."
             StrSubstNo(SubjectTxt, RequisitionHeader."No.", RequisitionHeader."Employee Name", StatusWord(NotificationType)),
             RequisitionHeader."No.", RequisitionHeader."Employee No.", RequisitionHeader."Employee Name",
             RequisitionLine.Description, RequisitionLine."Tag No.", RequisitionHeader."Request Description",
-            Format(RequisitionHeader."Required Date"), StepPerson, RequisitionHeader."Rejection Reason");
+            Format(RequisitionHeader."Required Date"), StepPerson, RequisitionHeader."Rejection Reason", RecipientName);
     end;
 
-    local procedure SendReturn(NotificationType: Enum "Notification Type FIN"; Recipients: Text; SubjectTxt: Text; EmployeeItem: Record "Employee Items"; StepPerson: Text)
+    local procedure SendReturn(NotificationType: Enum "Notification Type FIN"; Recipients: Text; SubjectTxt: Text; EmployeeItem: Record "Employee Items"; StepPerson: Text; RecipientName: Text)
     var
         Item: Text;
     begin
@@ -257,12 +294,13 @@ codeunit 60183 "Store ESS Notification Mgt."
             StrSubstNo(SubjectTxt, Item, EmployeeItem."Employee Full Name", StatusWord(NotificationType)),
             StrSubstNo(ReturnDocNoTxt, EmployeeItem."Employee No.", EmployeeItem."Line No."), EmployeeItem."Employee No.",
             EmployeeItem."Employee Full Name", EmployeeItem.Description, EmployeeItem."Tag No.", EmployeeItem."Return Reason",
-            '', StepPerson, EmployeeItem."Return Rejection Reason");
+            '', StepPerson, EmployeeItem."Return Rejection Reason", RecipientName);
     end;
 
     // Recipients: one address or several separated by ';'. Bad or empty
-    // addresses are skipped.
-    local procedure Send(NotificationType: Enum "Notification Type FIN"; Recipients: Text; Subject: Text; P1: Text; P2: Text; P3: Text; P4: Text; P5: Text; P6: Text; P7: Text; P8: Text; P9: Text)
+    // addresses are skipped. RecipientName (%10) is the person the email is
+    // addressed to, when it goes to one person.
+    local procedure Send(NotificationType: Enum "Notification Type FIN"; Recipients: Text; Subject: Text; P1: Text; P2: Text; P3: Text; P4: Text; P5: Text; P6: Text; P7: Text; P8: Text; P9: Text; RecipientName: Text)
     var
         TempEmailAccount: Record "Email Account" temporary;
         EmailScenario: Codeunit "Email Scenario";
@@ -286,13 +324,90 @@ codeunit 60183 "Store ESS Notification Mgt."
         if not EmailScenario.GetEmailAccount(Enum::"Email Scenario"::"Store Asset Approvals", TempEmailAccount) then
             exit;
 
-        Body := StrSubstNo(Body, Html(P1), Html(P2), Html(P3), Html(P4), Html(P5), Html(P6), Html(P7), Html(P8), Html(OrNone(P9)));
+        Body := AddNameAndLink(NotificationType, Body, RecipientName);
+        Body := StrSubstNo(Body, Html(P1), Html(P2), Html(P3), Html(P4), Html(P5), Html(P6), Html(P7), Html(P8), Html(OrNone(P9)),
+            Html(GreetingName(NotificationType, RecipientName)), StrSubstNo(ApprovalsLinkTxt, ApprovalsInboxUrlTxt),
+            Html(EmployeeDepartment(CopyStr(P2, 1, 20))));
         // A plain-text template keeps its line breaks.
         if not (Body.Contains('<p') or Body.Contains('<br') or Body.Contains('<div') or Body.Contains('<table')) then
             Body := Body.Replace(CRLF(), '<br>').Replace(LF(), '<br>');
 
         EmailMessage.Create(ToList, Subject, Body, true);
         Email.Enqueue(EmailMessage, Enum::"Email Scenario"::"Store Asset Approvals");
+    end;
+
+    // Templates saved before %10 / %11 existed (the wording is kept on the
+    // Notification Setup FIN page, so a new default does not reach them):
+    //  - "Dear Store Manager," becomes "Dear <the manager's name>,";
+    //  - emails to the supervisor (department head) and the Store Managers
+    //    get a "Department: %12" line: above the "Asset:" line if there is
+    //    one, else as a last line;
+    //  - emails asking someone to approve get the approvals inbox link (%11):
+    //    on the words "ESS portal" if the text has them, else as a last line.
+    local procedure AddNameAndLink(NotificationType: Enum "Notification Type FIN"; Body: Text; RecipientName: Text): Text
+    begin
+        if (RecipientName <> '') and not Body.Contains('%10') then
+            Body := Body.Replace(DearStoreManagerTxt, DearNameTxt);
+        if IsDepartmentEmail(NotificationType) and not Body.Contains('%12') then
+            if Body.Contains(AssetLineTxt) then
+                Body := Body.Replace(AssetLineTxt, DepartmentLineTxt + CRLF() + AssetLineTxt)
+            else
+                Body := Body + CRLF() + DepartmentLineTxt;
+        if IsApproverEmail(NotificationType) and not Body.Contains('%11') then
+            if Body.Contains(OnTheESSPortalTxt) then
+                Body := Body.Replace(OnTheESSPortalTxt, OnTheLinkTxt)
+            else
+                Body := Body + CRLF() + CRLF() + OpenApprovalsTxt;
+        exit(Body);
+    end;
+
+    // The emails that ask the reader to approve, reject or accept something.
+    local procedure IsApproverEmail(NotificationType: Enum "Notification Type FIN"): Boolean
+    begin
+        exit(NotificationType in [NotifType::"Asset Request - To Supervisor", NotifType::"Asset Request - To Store Manager",
+            NotifType::"Asset Return - To Store Manager", NotifType::"Asset Return - To Store Keeper"]);
+    end;
+
+    // The emails to the supervisor (department head) and the Store Managers.
+    local procedure IsDepartmentEmail(NotificationType: Enum "Notification Type FIN"): Boolean
+    begin
+        exit(NotificationType in [NotifType::"Asset Request - To Supervisor", NotifType::"Asset Request - To Store Manager",
+            NotifType::"Asset Return - To Store Manager"]);
+    end;
+
+    // %12: the employee's department (Global Dimension 2) as "Name (Code)";
+    // the code alone when the dimension value has no name.
+    local procedure EmployeeDepartment(EmployeeNo: Code[20]): Text
+    var
+        Employee: Record Employee;
+        DimensionValue: Record "Dimension Value";
+    begin
+        if not Employee.Get(EmployeeNo) then
+            exit(NotSetTxt);
+        if Employee."Global Dimension 2 Code" = '' then
+            exit(NotSetTxt);
+        DimensionValue.SetRange("Global Dimension No.", 2);
+        DimensionValue.SetRange(Code, Employee."Global Dimension 2 Code");
+        if DimensionValue.FindFirst() then
+            if DimensionValue.Name <> '' then
+                exit(StrSubstNo(DepartmentTxt, DimensionValue.Name, Employee."Global Dimension 2 Code"));
+        exit(Employee."Global Dimension 2 Code");
+    end;
+
+    // %10: the person's name, else what the email has always said.
+    local procedure GreetingName(NotificationType: Enum "Notification Type FIN"; RecipientName: Text): Text
+    begin
+        if RecipientName <> '' then
+            exit(RecipientName);
+        case NotificationType of
+            NotifType::"Asset Request - To Supervisor":
+                exit(SupervisorWordTxt);
+            NotifType::"Asset Request - To Store Manager", NotifType::"Asset Return - To Store Manager":
+                exit(StoreManagerWordTxt);
+            NotifType::"Asset Request - Ready to Issue", NotifType::"Asset Return - To Store Keeper":
+                exit(StoreKeeperWordTxt);
+        end;
+        exit('');
     end;
 
     local procedure StatusWord(NotificationType: Enum "Notification Type FIN"): Text
@@ -365,8 +480,24 @@ codeunit 60183 "Store ESS Notification Mgt."
         ItemWithTagTxt: Label '%1 (%2)', Locked = true;
         ReturnDocNoTxt: Label '%1-%2', Locked = true;
         NoneTxt: Label '(none given)';
+        NotSetTxt: Label '(not set)';
+        DepartmentTxt: Label '%1 (%2)', Locked = true;
+        AssetLineTxt: Label 'Asset: %4', Locked = true;
+        DepartmentLineTxt: Label 'Department: %12', Locked = true;
         SentToGuideTxt: Label 'E-Mail sent to %1.', Comment = '%1 = who receives it';
-        PlaceholderListTxt: Label 'The placeholders represent: %1: Document No., %2: Employee No., %3: Employee Name, %4: Asset, %5: Tag No., %6: Employee''s reason, %7: Needed by (requests), %8: Supervisor / Store Manager / store keeper of this step, %9: Rejection reason', Locked = true;
+        PlaceholderListTxt: Label 'Placeholders: %1 Document No., %2 Employee No., %3 Employee Name, %4 Asset, %5 Tag No., %6 Reason, %7 Needed by, %8 Person of this step, %9 Rejection reason, %10 Recipient name, %11 ESS approvals link, %12 Department', Locked = true;
+        // The ESS portal's approvals inbox, asset tab: linked from every email
+        // that asks someone to approve (%11).
+        ApprovalsInboxUrlTxt: Label 'https://essportal.kifiya.dev/approvals/inbox?tab=assets', Locked = true;
+        ApprovalsLinkTxt: Label '<a href="%1">ESS portal</a>', Locked = true;
+        DearStoreManagerTxt: Label 'Dear Store Manager,', Locked = true;
+        DearNameTxt: Label 'Dear %10,', Locked = true;
+        OnTheESSPortalTxt: Label 'on the ESS portal', Locked = true;
+        OnTheLinkTxt: Label 'on the %11', Locked = true;
+        OpenApprovalsTxt: Label 'Open your approvals on the %11.';
+        SupervisorWordTxt: Label 'Supervisor';
+        StoreManagerWordTxt: Label 'Store Manager';
+        StoreKeeperWordTxt: Label 'Store Keeper';
         ToSupervisorTxt: Label 'the employee''s supervisor';
         ToManagersTxt: Label 'the Store Managers';
         ToKeepersTxt: Label 'the store keepers';
@@ -386,17 +517,17 @@ codeunit 60183 "Store ESS Notification Mgt."
         IssuedTxt: Label 'issued';
         ReceivedTxt: Label 'received by the store';
         // Default wording for Notification Setup FIN. '\' = new line.
-        DefReqToSupervisorTxt: Label 'Dear Supervisor,\\%3 (%2) has requested an asset from the store and needs your approval.\\Request: %1\Asset: %4 (%5)\Reason: %6\Needed by: %7\\Please approve or reject it on the ESS portal.\\Regards,\Store Management';
+        DefReqToSupervisorTxt: Label 'Dear %10,\\%3 (%2) has requested an asset from the store and needs your approval.\\Request: %1\Department: %12\Asset: %4 (%5)\Reason: %6\Needed by: %7\\Please approve or reject it on the %11.\\Regards,\Store Management';
         DefReqSubmittedTxt: Label 'Dear %3,\\Your asset request %1 has been sent to your supervisor (%8) for approval.\\Asset: %4 (%5)\Reason: %6\Needed by: %7\\You will receive an email at each step.\\Regards,\Store Management';
-        DefReqToManagerTxt: Label 'Dear Store Manager,\\The asset request %1 from %3 (%2) has been approved by their supervisor (%8) and now needs your approval.\\Asset: %4 (%5)\Reason: %6\Needed by: %7\\Please approve or reject it on the ESS portal or in Business Central under Requests to Approve.\\Regards,\Store Management';
+        DefReqToManagerTxt: Label 'Dear %10,\\The asset request %1 from %3 (%2) has been approved by their supervisor (%8) and now needs your approval.\\Department: %12\Asset: %4 (%5)\Reason: %6\Needed by: %7\\Please approve or reject it on the %11 or in Business Central under Requests to Approve.\\Regards,\Store Management';
         DefReqSupervisorApprovedTxt: Label 'Dear %3,\\Your supervisor (%8) has approved your asset request %1. It is now with the Store Manager for approval.\\Asset: %4 (%5)\\Regards,\Store Management';
         DefReqApprovedTxt: Label 'Dear %3,\\Your asset request %1 has been approved by the Store Manager (%8). The store will issue the asset to you.\\Asset: %4 (%5)\\Regards,\Store Management';
         DefReqReadyToIssueTxt: Label 'Dear Store Keeper,\\The asset request %1 from %3 (%2) is fully approved (Store Manager: %8). Please issue it and post the store requisition in Business Central.\\Asset: %4 (%5)\Needed by: %7\\Regards,\Store Management';
         DefReqRejectedTxt: Label 'Dear %3,\\Your asset request %1 has been rejected by %8.\\Asset: %4 (%5)\Reason for rejection: %9\\Regards,\Store Management';
         DefReqIssuedTxt: Label 'Dear %3,\\The asset you requested (request %1) has been issued to you. You can see it under your items on the ESS portal.\\Asset: %4 (%5)\\Regards,\Store Management';
-        DefRetToManagerTxt: Label 'Dear Store Manager,\\%3 (%2) wants to return an asset to the store and needs your approval.\\Asset: %4 (%5)\Reason: %6\\Please approve or reject the return on the ESS portal or in Business Central under Requests to Approve. Once you approve it, a store keeper will receive the item.\\Regards,\Store Management';
+        DefRetToManagerTxt: Label 'Dear %10,\\%3 (%2) wants to return an asset to the store and needs your approval.\\Department: %12\Asset: %4 (%5)\Reason: %6\\Please approve or reject the return on the %11 or in Business Central under Requests to Approve. Once you approve it, a store keeper will receive the item.\\Regards,\Store Management';
         DefRetSubmittedTxt: Label 'Dear %3,\\Your request to return %4 (%5) has been sent to the Store Manager for approval.\\Regards,\Store Management';
-        DefRetToKeeperTxt: Label 'Dear Store Keeper,\\The Store Manager (%8) has approved the return of an asset by %3 (%2).\\Asset: %4 (%5)\Reason: %6\\When you have the item, accept it in Business Central under Requests to Approve (or use Return Item on Employee Items). Rejecting it leaves the item with the employee.\\Regards,\Store Management';
+        DefRetToKeeperTxt: Label 'Dear Store Keeper,\\The Store Manager (%8) has approved the return of an asset by %3 (%2).\\Asset: %4 (%5)\Reason: %6\\When you have the item, accept it on the %11 or in Business Central under Requests to Approve (or use Return Item on Employee Items). Rejecting it leaves the item with the employee.\\Regards,\Store Management';
         DefRetManagerApprovedTxt: Label 'Dear %3,\\The Store Manager (%8) has approved your return of %4 (%5). Please bring it to the store. It stays assigned to you until a store keeper receives it.\\Regards,\Store Management';
         DefRetReceivedTxt: Label 'Dear %3,\\The store (%8) has received %4 (%5). It is no longer assigned to you.\\Regards,\Store Management';
         DefRetRejectedTxt: Label 'Dear %3,\\Your return of %4 (%5) was not accepted by %8, so it is still assigned to you.\\Reason for rejection: %9\\Regards,\Store Management';

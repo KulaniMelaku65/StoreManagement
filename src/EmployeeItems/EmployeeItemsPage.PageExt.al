@@ -82,7 +82,7 @@ pageextension 60117 "Employee Items Page Ext" extends "Employee Items"
                     Rec.ReturnItem();
                     if WasRequested then begin
                         StoreESSApprovalMgt.CancelReturnApproval(Rec);
-                        StoreESSNotificationMgt.ReturnAccepted(Rec, CopyStr(UserId(), 1, 50));
+                        StoreESSNotificationMgt.ReturnAccepted(Rec, StoreESSNotificationMgt.UserFullName(CopyStr(UserId(), 1, 50)));
                     end;
 
                     // If this custody row was for a specific tagged unit from the

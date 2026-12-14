@@ -100,6 +100,7 @@ codeunit 60182 "Store ESS Approval Mgt."
     var
         RequisitionHeader: Record "PROC-Store Requistion Header";
         Employee: Record Employee;
+        Managers: Dictionary of [Text, Text];
         Emails: Text;
     begin
         if not GetRequisition(ApprovalEntry, RequisitionHeader) then
@@ -109,10 +110,10 @@ codeunit 60182 "Store ESS Approval Mgt."
         RequisitionHeader.Modify(true);
 
         Employee.Get(RequisitionHeader."Employee No.");
-        Emails := CreateStepEntries(RequisitionHeader.RecordId, RequisitionHeader."No.", RequestApprovalCodeTxt, 2, StoreManagerRoleTxt, Employee);
+        Emails := CreateStepEntries(RequisitionHeader.RecordId, RequisitionHeader."No.", RequestApprovalCodeTxt, 2, StoreManagerRoleTxt, Employee, Managers);
         if Emails = '#NONE' then
             Error(NoStoreManagerErr);
-        Notify.RequestToStoreManagers(RequisitionHeader, ApproverName(ApprovalEntry), Emails);
+        Notify.RequestToStoreManagers(RequisitionHeader, ApproverName(ApprovalEntry), Managers);
     end;
 
     local procedure StoreManagerApprovedRequest(var ApprovalEntry: Record "Approval Entry")
@@ -155,14 +156,15 @@ codeunit 60182 "Store ESS Approval Mgt."
     procedure StartReturnApproval(var EmployeeItem: Record "Employee Items")
     var
         Employee: Record Employee;
+        Managers: Dictionary of [Text, Text];
         Emails: Text;
     begin
         Employee.Get(EmployeeItem."Employee No.");
         CancelOpenEntries(EmployeeItem.RecordId, 0);
-        Emails := CreateStepEntries(EmployeeItem.RecordId, ReturnDocumentNo(EmployeeItem), ReturnApprovalCodeTxt, 1, StoreManagerRoleTxt, Employee);
+        Emails := CreateStepEntries(EmployeeItem.RecordId, ReturnDocumentNo(EmployeeItem), ReturnApprovalCodeTxt, 1, StoreManagerRoleTxt, Employee, Managers);
         if Emails = '#NONE' then
             Error(NoStoreManagerErr);
-        Notify.ReturnSubmitted(EmployeeItem, Emails);
+        Notify.ReturnSubmitted(EmployeeItem, Managers);
     end;
 
     // The employee withdrew the return, or the store keeper took the item
@@ -176,12 +178,13 @@ codeunit 60182 "Store ESS Approval Mgt."
     var
         EmployeeItem: Record "Employee Items";
         Employee: Record Employee;
+        Keepers: Dictionary of [Text, Text];
         Emails: Text;
     begin
         if not GetEmployeeItem(ApprovalEntry, EmployeeItem) then
             exit;
         Employee.Get(EmployeeItem."Employee No.");
-        Emails := CreateStepEntries(EmployeeItem.RecordId, ReturnDocumentNo(EmployeeItem), ReturnApprovalCodeTxt, 2, StoreKeeperRoleTxt, Employee);
+        Emails := CreateStepEntries(EmployeeItem.RecordId, ReturnDocumentNo(EmployeeItem), ReturnApprovalCodeTxt, 2, StoreKeeperRoleTxt, Employee, Keepers);
         if Emails = '#NONE' then
             Error(NoStoreKeeperErr);
         Notify.ReturnApprovedByManager(EmployeeItem, ApproverName(ApprovalEntry), Emails);
@@ -480,17 +483,23 @@ codeunit 60182 "Store ESS Approval Mgt."
 
     // One entry per user with the permission set (except the requester).
     // Returns their email addresses, or '#NONE' if nobody holds the set.
-    local procedure CreateStepEntries(RecId: RecordId; DocumentNo: Text; ApprovalCode: Code[20]; SequenceNo: Integer; RoleId: Code[20]; Requester: Record Employee) Emails: Text
+    // Recipients: filled with each approver's email address -> full name.
+    local procedure CreateStepEntries(RecId: RecordId; DocumentNo: Text; ApprovalCode: Code[20]; SequenceNo: Integer; RoleId: Code[20]; Requester: Record Employee; var Recipients: Dictionary of [Text, Text]) Emails: Text
     var
         Approvers: Dictionary of [Code[50], Code[20]];
         UserName: Code[50];
+        Address: Text;
         Created: Boolean;
     begin
+        Clear(Recipients);
         Approvers := StoreApprovers(RoleId, Requester."User ID");
         foreach UserName in Approvers.Keys() do
             if Approvers.Get(UserName) <> Requester."No." then begin
                 CreateEntry(RecId, DocumentNo, ApprovalCode, SequenceNo, UserName, Approvers.Get(UserName), Requester);
-                AddAddress(Emails, Notify.UserEmail(UserName));
+                Address := Notify.UserEmail(UserName);
+                AddAddress(Emails, Address);
+                if (Address <> '') and not Recipients.ContainsKey(Address) then
+                    Recipients.Add(Address, PersonName(Approvers.Get(UserName), UserName));
                 Created := true;
             end;
         if not Created then
@@ -628,15 +637,23 @@ codeunit 60182 "Store ESS Approval Mgt."
         exit(ApprovalEntry."Approver ID");
     end;
 
-    // For emails: the approver's name.
+    // For emails: the approver's full name (never the bare BC user ID when
+    // the user card or a linked employee has a name).
     local procedure ApproverName(ApprovalEntry: Record "Approval Entry"): Text
+    begin
+        exit(PersonName(ApprovalEntry."Approver Employee No.", ApprovalEntry."Approver ID"));
+    end;
+
+    // The employee's full name, else the BC user's full name.
+    local procedure PersonName(EmployeeNo: Code[20]; UserName: Code[50]): Text
     var
         Employee: Record Employee;
     begin
-        if Employee.Get(ApprovalEntry."Approver Employee No.") then
-            if Employee."Full Name" <> '' then
-                exit(Employee."Full Name");
-        exit(ApprovalEntry."Approver ID");
+        if EmployeeNo <> '' then
+            if Employee.Get(EmployeeNo) then
+                if Employee."Full Name" <> '' then
+                    exit(Employee."Full Name");
+        exit(Notify.UserFullName(UserName));
     end;
 
     local procedure SupervisorEmail(Employee: Record Employee; Supervisor: Record Employee): Text
