@@ -4,8 +4,9 @@ page 60191 "Store Dash. Custody API"
     // category + custody status + location + class. Assets come from the
     // Asset Register (not disposed): InStore = Available, Issued = with an
     // employee. Inventory comes from the Inventory Register (always InStore).
-    // locationGroup is the Dashboard Group set on the Location Card
-    // (FortuneWarehouse, BeherawiStore, HQ, Region, FranchiseShop, Terminal).
+    // locationGroup (FortuneWarehouse, BeherawiStore, HQ, Region,
+    // FranchiseShop, Terminal, Other) comes from the words in the location's
+    // code and name, unless a Dashboard Group is set on the Location Card.
     //
     //   api/Kifiya/KifiyaGroup/v1.0/companies(<id>)/storeCustodyLines
     //   Assets only:     ...?$filter=category eq 'Asset'

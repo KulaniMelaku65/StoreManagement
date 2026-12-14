@@ -694,7 +694,32 @@ codeunit 60187 "Store Dashboard Mgt."
         if (LocationCode <> '') and Location.Get(LocationCode) then begin
             Template."Location Name" := CopyStr(Location.Name, 1, MaxStrLen(Template."Location Name"));
             Template."Location Group" := Location."Store Dashboard Group";
+            if Template."Location Group" = Template."Location Group"::Unassigned then
+                Template."Location Group" := LocationGroupFromName(Location.Code + ' ' + Location.Name);
         end;
+    end;
+
+    // The location's group, read from the words in its code and name, for
+    // locations whose Dashboard Group was not set by hand. Checked in this
+    // order, so "Fortune Terminal" counts as Fortune Warehouse.
+    local procedure LocationGroupFromName(CodeAndName: Text): Enum "Store Dash. Location Group"
+    begin
+        CodeAndName := UpperCase(CodeAndName);
+        case true of
+            CodeAndName.Contains('FORTUNE'):
+                exit("Store Dash. Location Group"::FortuneWarehouse);
+            CodeAndName.Contains('BEHERAWI'):
+                exit("Store Dash. Location Group"::BeherawiStore);
+            CodeAndName.Contains('TERMINAL'):
+                exit("Store Dash. Location Group"::Terminal);
+            CodeAndName.Contains('FRANCHISE'), CodeAndName.Contains('SHOP'):
+                exit("Store Dash. Location Group"::FranchiseShop);
+            CodeAndName.Contains('REGION'):
+                exit("Store Dash. Location Group"::Region);
+            CodeAndName.Contains('HQ'), CodeAndName.Contains('HEAD OFFICE'), CodeAndName.Contains('HEADQUARTER'):
+                exit("Store Dash. Location Group"::HQ);
+        end;
+        exit("Store Dash. Location Group"::Other);
     end;
 
     local procedure GRNReceivedDate(GRNHeader: Record "Custom GRN Header"): Date
